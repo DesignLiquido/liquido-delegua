@@ -122,7 +122,7 @@ funcao leiame(nome: texto, arquetipo: texto): texto {
         "- `estilos/`: folhas de estilo FolEs, convertidas para `publico/css/`;\n" +
         "- `publico/`: arquivos estáticos.\n\n" +
         "## Execução\n\n" +
-        "```sh\npacote instalar\npacotes/node/liquido/bin/liquido servir\n```\n\n" +
+        "```sh\npacote instalar\npacote executar liquido servir\n```\n\n" +
         "A aplicação fica disponível em http://localhost:3000. A documentação das rotas fica em http://localhost:3000/docs.\n"
 }
 

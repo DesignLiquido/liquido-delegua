@@ -25,10 +25,15 @@ Em Delégua, `importar` resolve caminhos literais durante a análise sintática,
 ## Uso
 
 ```sh
-liquido novo meu-projeto --arquetipo mvc   # ou rest
+mkdir meu-projeto
 cd meu-projeto
-liquido servir                             # http://localhost:3000
+pacote iniciar
+pacote instalar liquido@github://DesignLiquido/liquido-delegua
+pacote executar liquido novo . --arquetipo mvc   # ou rest
+pacote executar liquido servir                   # http://localhost:3000
 ```
+
+O [`pacote`](https://github.com/DesignLiquido/pacote-delegua) instala o Líquido e executa o comando `liquido`, declarado em `"executaveis"` no `pacoteca.jsonc`. Com `bin/` deste repositório no `PATH`, use `liquido` diretamente.
 
 Outros comandos: `gerar-aplicacao`, `simular requisicoes.json` (atende requisições descritas em JSON sem abrir porta), `documentar [--saida openapi.json]`, `estilos`, `gerar rota clientes/[id] --metodos get,post`, `gerar visao clientes/[id]`.
 

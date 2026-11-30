@@ -209,7 +209,7 @@ funcao comandoNovo(nome) {
         arquivos.criarDiretorio(arquivos.juntarCaminhos(diretorio, "publico"))
     }
     escreva("")
-    escreva("Projeto " + nome + " criado. No diretório do projeto, execute `pacote instalar` e depois `pacotes/node/liquido/bin/liquido servir`.")
+    escreva("Projeto " + nome + " criado. No diretório do projeto, execute `pacote instalar` e depois `pacote executar liquido servir`.")
     retorna 0
 }
 

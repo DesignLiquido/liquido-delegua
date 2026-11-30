@@ -4,6 +4,7 @@
   "versao": "0.1.0",
   "realizacoes": ["node", "llvm"],
   "pontoDeEntrada": "fontes/liquido.delegua",
+  "executaveis": { "liquido": "fontes/ilc.delegua" },
   "dependencias": {
     "delprops": "github://DesignLiquido/delprops-delegua",
     "foles": "github://DesignLiquido/foles-delegua",
