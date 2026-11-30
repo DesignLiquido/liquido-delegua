@@ -2,7 +2,7 @@
 
 Reimplementação do [Líquido](https://github.com/DesignLiquido/liquido) — conjunto de ferramentas para aplicações para a internet 100% em português — escrita em Delégua e distribuída como pacote Pacoteca (`liquido`).
 
-O Líquido original roda sobre Express, Handlebars e xml2js. Esta versão não depende de bibliotecas de Node.js: o servidor HTTP é escrito sobre o módulo `rede` (soquetes TCP), e o pacote agrega outros projetos escritos em Delégua pela Pacoteca: [`delegua`](../delegua-delegua), [`delprops`](../delprops-delegua), [`foles`](../foles-delegua) e [`lmht`](../lmht-delegua).
+O Líquido original roda sobre Express, Handlebars e xml2js. Esta versão não depende de bibliotecas de Node.js: o servidor HTTP é escrito sobre o módulo `rede` (soquetes TCP), e o pacote agrega outros projetos escritos em Delégua: [`delprops`](../delprops-delegua), [`foles`](../foles-delegua) e [`lmht`](../lmht-delegua).
 
 ## O que funciona
 

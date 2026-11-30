@@ -5,10 +5,9 @@
   "realizacoes": ["node", "llvm"],
   "pontoDeEntrada": "fontes/liquido.delegua",
   "dependencias": {
-    "delegua": "^0.1.0",
-    "delprops": "^0.1.0",
-    "foles": "^0.1.0",
-    "lmht": "^0.1.0"
+    "delprops": "github://DesignLiquido/delprops-delegua",
+    "foles": "github://DesignLiquido/foles-delegua",
+    "lmht": "github://DesignLiquido/lmht-delegua"
   },
   "simbolos": [
     {
