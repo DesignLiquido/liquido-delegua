@@ -97,9 +97,15 @@ funcao gerarAplicacao(diretorioBase, linguagem, importacaoLiquido) {
 
 // Converte `estilos/*.foles` em CSS. Devolve a quantidade de arquivos escritos.
 funcao escreverEstilos(diretorioBase, diretorioDestino) {
+    var quantidades = converterEstilos(diretorioBase, diretorioDestino)
+    retorna quantidades["escritos"]
+}
+
+// Como escreverEstilos, mas devolve as quantidades { "escritos", "erros" }.
+funcao converterEstilos(diretorioBase, diretorioDestino) {
     var resultado = estilos.gerarEstilosCss(diretorioBase, diretorioDestino)
     para cada erro em resultado["erros"] { escreva("[Liquido] " + erro) }
-    retorna resultado["escritos"].tamanho()
+    retorna { "escritos": resultado["escritos"].tamanho(), "erros": resultado["erros"].tamanho() }
 }
 
 // Utilidades expostas às rotas.

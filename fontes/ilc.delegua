@@ -10,7 +10,9 @@
 //     documentar [--saida x]      Grava o documento OpenAPI das rotas (padrão: openapi.json).
 //     estilos                     Converte `estilos/*.foles` para CSS.
 //     novo <nome> [--arquetipo mvc|rest]
-//                                 Cria um projeto novo.
+//                                 Cria um projeto novo (`novo .` usa o diretório atual e
+//                                 mantém os arquivos que já existem).
+//     ajuda                       Lista os comandos (também `--help`).
 //     gerar rota <caminho> [--metodos get,post]
 //     gerar visao <caminho>       Cria arquivos de rota ou de visão.
 //     banco iniciar               (ainda não suportado em Delégua)
@@ -136,8 +138,9 @@ funcao comandoDocumentar() {
 funcao comandoEstilos() {
     var diretorio = diretorioProjeto()
     var carregada = centro.carregar(diretorio)
-    var quantidade = liquidoPacote.escreverEstilos(diretorio, carregada["configuracao"]["liquido"]["estilos"]["diretorioBase"])
-    escreva(texto(quantidade) + " arquivo(s) de estilo convertido(s).")
+    var quantidade = liquidoPacote.converterEstilos(diretorio, carregada["configuracao"]["liquido"]["estilos"]["diretorioBase"])
+    escreva(texto(quantidade["escritos"]) + " arquivo(s) de estilo convertido(s).")
+    se (quantidade["erros"] > 0) { retorna 1 }
     retorna 0
 }
 
@@ -158,9 +161,23 @@ funcao escreverArquivoProjeto(diretorio, relativo, conteudo) {
     retorna falso
 }
 
+// Nome do projeto aceito pela Pacoteca: os demais caracteres viram "-".
+funcao nomePacote(nome) {
+    var permitidos = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_"
+    var origem = textos.removerAcentos("" + nome)
+    var resultado = ""
+    para (var i = 0; i < origem.tamanho(); i = i + 1) {
+        var letra = origem[i]
+        se (permitidos.inclui(letra)) { resultado = resultado + letra } senao { resultado = resultado + "-" }
+    }
+    enquanto (resultado != "" e (resultado[0] == "-" ou resultado[0] == "_")) { resultado = resultado.subtexto(1, resultado.tamanho()) }
+    se (resultado == "") { retorna "projeto" }
+    retorna resultado
+}
+
 funcao comandoNovo(nome) {
     se (nome == nulo ou nome == "") {
-        escreva("Uso: liquido novo <nome-do-projeto> [--arquetipo mvc|rest]")
+        escreva("Uso: liquido novo <nome-do-projeto> [--arquetipo mvc|rest] (use . para o diretório atual)")
         retorna 1
     }
     var arquetipo = opcao("arquetipo", "mvc")
@@ -168,11 +185,17 @@ funcao comandoNovo(nome) {
         escreva("Arquétipo inválido: " + arquetipo + ". Use 'mvc' ou 'rest'.")
         retorna 1
     }
-    var diretorio = arquivos.juntarCaminhos(opcao("diretorio", arquivos.diretorioAtual()), nome)
-    se (arquivos.existe(diretorio)) {
-        escreva("O diretório " + diretorio + " já existe.")
-        retorna 1
+    var diretorio = opcao("diretorio", arquivos.diretorioAtual())
+    se (nome == ".") {
+        nome = arquivos.nomeBase(arquivos.caminhoAbsoluto(diretorio))
+    } senao {
+        diretorio = arquivos.juntarCaminhos(diretorio, nome)
+        se (arquivos.existe(diretorio)) {
+            escreva("O diretório " + diretorio + " já existe. Para usá-lo, execute `liquido novo .` dentro dele.")
+            retorna 1
+        }
     }
+    escreverArquivoProjeto(diretorio, "pacoteca.jsonc", modelosProjeto.manifesto(nomePacote(nome)))
     escreverArquivoProjeto(diretorio, "configuracao.delprops", modelosProjeto.configuracao(arquetipo))
     escreverArquivoProjeto(diretorio, "LEIAME.md", modelosProjeto.leiame(nome, arquetipo))
     escreverArquivoProjeto(diretorio, ".gitignore", ".liquido/\npacotes/\n")
@@ -186,7 +209,7 @@ funcao comandoNovo(nome) {
         arquivos.criarDiretorio(arquivos.juntarCaminhos(diretorio, "publico"))
     }
     escreva("")
-    escreva("Projeto " + nome + " criado. Instale o pacote `liquido` com a Pacoteca e execute `liquido servir` no diretório do projeto.")
+    escreva("Projeto " + nome + " criado. No diretório do projeto, execute `pacote instalar` e depois `pacotes/node/liquido/bin/liquido servir`.")
     retorna 0
 }
 
@@ -231,7 +254,27 @@ funcao comandoGerar(tipoGerado, caminho) {
     retorna 1
 }
 
+funcao comandoAjuda() {
+    escreva("Uso: liquido <comando> [opções]")
+    escreva("")
+    escreva("Comandos:")
+    escreva("  servir                      Gera e executa a aplicação (padrão)")
+    escreva("  gerar-aplicacao             Apenas gera .liquido/aplicacao.delegua")
+    escreva("  simular <arquivo.json>      Atende as requisições do arquivo, sem abrir porta")
+    escreva("  documentar [--saida x]      Grava o documento OpenAPI das rotas")
+    escreva("  estilos                     Converte estilos/*.foles para CSS")
+    escreva("  novo <nome> [--arquetipo mvc|rest]")
+    escreva("                              Cria um projeto (novo . usa o diretório atual)")
+    escreva("  gerar rota <caminho> [--metodos get,post]")
+    escreva("  gerar visao <caminho>")
+    escreva("  ajuda                       Mostra esta mensagem")
+    escreva("")
+    escreva("Opções gerais: --diretorio <caminho>, --pacote <caminho>")
+    retorna 0
+}
+
 funcao principal() {
+    se (argumentos.temArgumento("help") ou argumentos.temArgumento("ajuda")) { retorna comandoAjuda() }
     var lista: vetor = posicionais()
     var comando = "servir"
     se (lista.tamanho() > 0) { comando = lista[0] }
@@ -241,6 +284,7 @@ funcao principal() {
     se (lista.tamanho() > 2) { segundo = lista[2] }
 
     se (comando == "servir" ou comando == "iniciar") { retorna comandoServir() }
+    se (comando == "ajuda" ou comando == "help") { retorna comandoAjuda() }
     se (comando == "gerar-aplicacao") {
         se (gerar(diretorioProjeto()) == "") { retorna 1 }
         retorna 0
@@ -255,7 +299,7 @@ funcao principal() {
         retorna 1
     }
     escreva("Comando desconhecido: " + comando)
-    escreva("Comandos: servir, gerar-aplicacao, simular, documentar, estilos, novo, gerar, banco.")
+    escreva("Comandos: servir, gerar-aplicacao, simular, documentar, estilos, novo, gerar, banco, ajuda.")
     retorna 1
 }
 
