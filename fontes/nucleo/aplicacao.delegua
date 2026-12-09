@@ -712,7 +712,7 @@ classe Aplicacao {
     // Inicia o servidor HTTP e atende requisições até `parar` ser verdadeiro.
     iniciar() {
         var roteadorConfiguracao = isto.configuracao["liquido"]["roteador"]
-        var porta = roteadorConfiguracao["porta"]
+        var porta: inteiro = centro.resolverPorta(isto.diretorioBase, roteadorConfiguracao["porta"])
         var endereco = roteadorConfiguracao["endereco"]
         var servidor = rede.escutar(endereco, porta)
         se (servidor == nulo) {

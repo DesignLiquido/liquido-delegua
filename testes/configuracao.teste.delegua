@@ -1,4 +1,5 @@
 importar { grupo, teste, afirmar } de "testes"
+importar tudo como processo de "processo"
 
 var delprops = importar("../fontes/configuracao/leitor_delprops.delegua")
 var centro = importar("../fontes/configuracao/centro_configuracoes.delegua")
@@ -67,5 +68,29 @@ grupo("Centro de configurações", funcao() {
         var resultado = centro.carregar("diretorio-que-nao-existe")
         afirmar.falso(resultado["encontrado"])
         afirmar.igual("rest", resultado["configuracao"]["liquido"]["arquetipo"])
+    })
+
+    teste("prioriza variável de ambiente PORT sobre porta configurada", funcao() {
+        var portaAnterior = processo.variavelAmbiente("PORT")
+        processo.definirVariavelAmbiente("PORT", "")
+        afirmar.igual(4000, centro.resolverPorta("diretorio-que-nao-existe", 4000))
+
+        processo.definirVariavelAmbiente("PORT", "8080")
+        afirmar.igual(8080, centro.resolverPorta("diretorio-que-nao-existe", 4000))
+
+        processo.definirVariavelAmbiente("PORT", "invalida")
+        afirmar.igual(4000, centro.resolverPorta("diretorio-que-nao-existe", 4000))
+
+        processo.definirVariavelAmbiente("PORT", "0")
+        afirmar.igual(4000, centro.resolverPorta("diretorio-que-nao-existe", 4000))
+
+        processo.definirVariavelAmbiente("PORT", "70000")
+        afirmar.igual(4000, centro.resolverPorta("diretorio-que-nao-existe", 4000))
+
+        se (portaAnterior == nulo) {
+            processo.definirVariavelAmbiente("PORT", "")
+        } senao {
+            processo.definirVariavelAmbiente("PORT", "" + portaAnterior)
+        }
     })
 })

@@ -3,7 +3,7 @@ importar tudo como arquivos de "arquivos"
 importar tudo como processo de "processo"
 importar { analisar } de "./leitor_delprops.delegua"
 importar { ehDicionario } de "../utilidades/json.delegua"
-importar { comecaCom, removerAcentos, substituirTodos } de "../utilidades/texto.delegua"
+importar { comecaCom, ehDigito, removerAcentos, substituirTodos } de "../utilidades/texto.delegua"
 
 funcao configuracaoPadrao(): dicionário {
     var licenca: dicionário = { "nome": nulo, "url": nulo }
@@ -127,4 +127,19 @@ funcao variavelAmbiente(diretorioBase: texto, nome: texto): qualquer {
     se (valorAmbiente == "verdadeiro" ou valorAmbiente == "Verdadeiro") { retorna verdadeiro }
     se (valorAmbiente == "falso" ou valorAmbiente == "Falso") { retorna falso }
     retorna valorAmbiente
+}
+
+// Resolve a porta do servidor: prioriza a variável de ambiente `PORT` (ou `.ambiente`),
+// se for um inteiro válido entre 1 e 65535; caso contrário usa `portaConfigurada`.
+funcao resolverPorta(diretorioBase: texto, portaConfigurada: inteiro): inteiro {
+    var portaAmbiente = variavelAmbiente(diretorioBase, "PORT")
+    se (portaAmbiente == nulo) { retorna portaConfigurada }
+    var textoPorta: texto = ("" + portaAmbiente).aparar()
+    se (textoPorta == "") { retorna portaConfigurada }
+    para (var i: inteiro = 0; i < textoPorta.tamanho(); i = i + 1) {
+        se (nao ehDigito(textoPorta[i])) { retorna portaConfigurada }
+    }
+    var numeroPorta: inteiro = inteiro(textoPorta)
+    se (numeroPorta <= 0 ou numeroPorta > 65535) { retorna portaConfigurada }
+    retorna numeroPorta
 }
