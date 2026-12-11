@@ -59,8 +59,12 @@ jobs:
           import json, os, re
 
           conteudo = open('pacoteca.jsonc', encoding='utf-8').read()
-          conteudo = re.sub(r'//[^\n]*', '', conteudo)
-          conteudo = re.sub(r'/\*.*?\*/', '', conteudo, flags=re.DOTALL)
+          conteudo = re.sub(
+              r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/',
+              lambda m: m.group(0) if m.group(0).startswith('"') else '',
+              conteudo,
+              flags=re.DOTALL,
+          )
           dados = json.loads(conteudo)
 
           versao = dados['versao']
@@ -98,7 +102,7 @@ jobs:
 
       - name: Instalar @designliquido/delegua-llvm
         run: |
-          npm install --prefix "$RUNNER_TEMP/delegua-llvm" --no-audit --no-fund "@designliquido/delegua-llvm@$DELEGUA_LLVM_NPM"
+          npm install --prefix "$RUNNER_TEMP/delegua-llvm" --no-audit --no-fund "@designliquido/delegua-llvm@$DELEGUA_LLVM_NPM" "@designliquido/delegua@1.29.1"
           echo "$RUNNER_TEMP/delegua-llvm/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: Compilar para todos os alvos
@@ -108,8 +112,12 @@ jobs:
           import json, os, re, subprocess
 
           conteudo = open('pacoteca.jsonc', encoding='utf-8').read()
-          conteudo = re.sub(r'//[^\n]*', '', conteudo)
-          conteudo = re.sub(r'/\*.*?\*/', '', conteudo, flags=re.DOTALL)
+          conteudo = re.sub(
+              r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/',
+              lambda m: m.group(0) if m.group(0).startswith('"') else '',
+              conteudo,
+              flags=re.DOTALL,
+          )
           dados = json.loads(conteudo)
 
           executaveis = dados.get('executaveis') or {}
