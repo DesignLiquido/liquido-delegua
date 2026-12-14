@@ -1,0 +1,231 @@
+name: Binários
+
+# Compila os executáveis (`liquido`) e as bibliotecas dinâmicas (`libliquido`/`liquido.dll`)
+# com `@designliquido/delegua-llvm` para todos os alvos.
+# Em tags `v*` ou quando acionado com `publicar_release: true` (ex.: pela pacoteca-api),
+# publica os binários e o arquivo `SHA256SUMS` como GitHub Release.
+on:
+  push:
+    branches:
+      - main
+      - principal
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+      - principal
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch, tag ou commit a compilar'
+        required: false
+        default: ''
+      publicar_release:
+        description: 'Publicar GitHub Release com os binários'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  LLVM_VERSION_MAJOR: 23
+  DELEGUA_LLVM_NPM: '^11.3.1'
+  ZIG_VERSION: 0.17.0
+  ZIG_SHA256: 1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  compilar:
+    name: Compilar executáveis e bibliotecas dinâmicas
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    outputs:
+      versao: ${{ steps.manifesto.outputs.versao }}
+
+    env:
+      ZIG_GLOBAL_CACHE_DIR: ${{ github.workspace }}/.cache-zig
+      CACHE_OPENSSL: ${{ github.workspace }}/.cache-openssl
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: Ler pacoteca.jsonc
+        id: manifesto
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+
+          conteudo = open('pacoteca.jsonc', encoding='utf-8').read()
+          conteudo = re.sub(
+              r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/',
+              lambda m: m.group(0) if m.group(0).startswith('"') else '',
+              conteudo,
+              flags=re.DOTALL,
+          )
+          dados = json.loads(conteudo)
+
+          versao = dados['versao']
+          ref_type = os.environ.get('GITHUB_REF_TYPE', '')
+          ref_name = os.environ.get('GITHUB_REF_NAME', '')
+          if ref_type == 'tag' and ref_name != f'v{versao}':
+              raise SystemExit(f"::error::A tag {ref_name} não corresponde à versão {versao} do pacoteca.jsonc")
+
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as f:
+              f.write(f"versao={versao}\n")
+          PY
+
+      - name: Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+
+      - name: LLVM ${{ env.LLVM_VERSION_MAJOR }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y wget gnupg lsb-release software-properties-common ninja-build
+          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/llvm-archive-keyring.gpg
+          echo "deb [signed-by=/usr/share/keyrings/llvm-archive-keyring.gpg] http://apt.llvm.org/noble/ llvm-toolchain-noble-${{ env.LLVM_VERSION_MAJOR }} main" | sudo tee /etc/apt/sources.list.d/llvm.list
+          sudo apt-get update
+          sudo apt-get install -y llvm-${{ env.LLVM_VERSION_MAJOR }}-dev
+          echo "LLVM_DIR=/usr/lib/llvm-${{ env.LLVM_VERSION_MAJOR }}/cmake" >> "$GITHUB_ENV"
+
+      - name: Zig ${{ env.ZIG_VERSION }}
+        run: |
+          arquivo="zig-x86_64-linux-${ZIG_VERSION}.tar.xz"
+          curl -sSfL "https://ziglang.org/download/${ZIG_VERSION}/${arquivo}" -o "${RUNNER_TEMP}/${arquivo}"
+          echo "${ZIG_SHA256}  ${RUNNER_TEMP}/${arquivo}" | sha256sum -c -
+          tar -xf "${RUNNER_TEMP}/${arquivo}" -C "${RUNNER_TEMP}"
+          echo "${RUNNER_TEMP}/zig-x86_64-linux-${ZIG_VERSION}" >> "$GITHUB_PATH"
+
+      - name: OpenSSL compilado
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CACHE_OPENSSL }}
+          key: openssl-zig-${{ env.ZIG_VERSION }}-3.5.10
+
+      - name: Instalar @designliquido/delegua-llvm
+        run: |
+          npm install --prefix "$RUNNER_TEMP/delegua-llvm" --no-audit --no-fund "@designliquido/delegua-llvm@$DELEGUA_LLVM_NPM"
+          echo "$RUNNER_TEMP/delegua-llvm/node_modules/.bin" >> "$GITHUB_PATH"
+
+      - name: Instalar dependências Pacoteca
+        run: |
+          mkdir -p pacotes/llvm
+          git clone --depth 1 https://github.com/DesignLiquido/delprops-delegua.git pacotes/llvm/delprops
+          git clone --depth 1 https://github.com/DesignLiquido/foles-delegua.git pacotes/llvm/foles
+          git clone --depth 1 https://github.com/DesignLiquido/lmht-delegua.git pacotes/llvm/lmht
+
+      - name: Compilar executáveis e bibliotecas dinâmicas
+        run: |
+          set -euo pipefail
+          saida="$PWD/binarios"
+          trabalho="$(mktemp -d)"
+          trap 'rm -rf "$trabalho"' EXIT
+
+          VERSAO_OPENSSL=3.5.10
+          SHA256_OPENSSL=809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
+
+          baixar_openssl() {
+              local arquivo="$trabalho/openssl.tar.gz"
+              [ -f "$arquivo" ] && return
+              curl -sSfL "https://github.com/openssl/openssl/releases/download/openssl-$VERSAO_OPENSSL/openssl-$VERSAO_OPENSSL.tar.gz" -o "$arquivo.parcial"
+              echo "$SHA256_OPENSSL  $arquivo.parcial" | sha256sum -c -
+              mv "$arquivo.parcial" "$arquivo"
+          }
+
+          compilar_openssl() {
+              local alvo="$1" triplo configuracao destino="$CACHE_OPENSSL/$VERSAO_OPENSSL-$1"
+              [ -f "$destino/completo" ] && return
+              case "$alvo" in
+                  linux-amd64) triplo=x86_64-linux-gnu configuracao=linux-x86_64 ;;
+                  linux-arm64) triplo=aarch64-linux-gnu configuracao=linux-aarch64 ;;
+                  darwin-amd64) triplo=x86_64-macos configuracao=darwin64-x86_64-cc ;;
+                  darwin-arm64) triplo=aarch64-macos configuracao=darwin64-arm64-cc ;;
+                  *) echo "$alvo: alvo sem configuração do OpenSSL" >&2; exit 1 ;;
+              esac
+
+              baixar_openssl
+              local fontes="$trabalho/openssl-$alvo"
+              mkdir -p "$fontes"
+              tar -xzf "$trabalho/openssl.tar.gz" -C "$fontes" --strip-components=1
+              rm -rf "$destino"
+              (
+                  cd "$fontes"
+                  AR="zig ar" RANLIB="zig ranlib" CC="zig cc -target $triplo" ./Configure "$configuracao" \
+                      no-shared no-tests no-apps no-docs no-asm no-module no-engine no-dso no-legacy \
+                      --libdir=lib --prefix="$destino" > registro.txt 2>&1 \
+                  && make -j"$(nproc)" build_libs >> registro.txt 2>&1 \
+                  && make install_dev >> registro.txt 2>&1
+              ) || { tail -30 "$fontes/registro.txt" >&2; echo "$alvo: falha ao compilar o OpenSSL" >&2; exit 1; }
+              cp "$fontes/LICENSE.txt" "$destino/LICENSE.txt"
+              touch "$destino/completo"
+              rm -rf "$fontes"
+          }
+
+          rm -rf "$saida"
+          mkdir -p "$saida" "$CACHE_OPENSSL"
+
+          for alvo in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64 windows-amd64 windows-arm64; do
+              echo "== $alvo"
+              ext_exec=""
+              flags=""
+              case "$alvo" in
+                  windows-*) ext_exec=".exe" ;;
+                  *)
+                      compilar_openssl "$alvo"
+                      openssl="$CACHE_OPENSSL/$VERSAO_OPENSSL-$alvo"
+                      flags="-I$openssl/include -L$openssl/lib -s"
+                      cp "$openssl/LICENSE.txt" "$saida/LICENCA-OPENSSL.txt"
+                      ;;
+              esac
+
+              exec_saida="$saida/liquido-$alvo$ext_exec"
+              DELEGUA_FLAGS_C="$flags" delegua-llvm fontes/ilc.delegua --alvo "$alvo" --compilador-c "zig cc" -o "$exec_saida"
+              [ -f "$exec_saida" ] || { echo "$alvo: o executável não foi gerado" >&2; exit 1; }
+
+              case "$alvo" in
+                  windows-*) nome_lib="liquido-$alvo.dll" ;;
+                  darwin-*) nome_lib="libliquido-$alvo.dylib" ;;
+                  *) nome_lib="libliquido-$alvo.so" ;;
+              esac
+              lib_saida="$saida/$nome_lib"
+              DELEGUA_FLAGS_C="$flags" delegua-llvm fontes/liquido.delegua --biblioteca --alvo "$alvo" --compilador-c "zig cc" -o "$lib_saida"
+              [ -f "$lib_saida" ] || { echo "$alvo: a biblioteca dinâmica não foi gerada" >&2; exit 1; }
+          done
+
+          (cd "$saida" && sha256sum liquido-* libliquido-* > SHA256SUMS)
+          ls -l "$saida"
+          cat "$saida/SHA256SUMS"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binarios
+          path: binarios/
+          if-no-files-found: error
+
+  publicar:
+    name: Publicar GitHub Release
+    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.publicar_release)
+    needs: compilar
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: binarios
+          path: binarios
+
+      - name: Publicar Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.compilar.outputs.versao }}
+          name: v${{ needs.compilar.outputs.versao }}
+          files: binarios/*
+          generate_release_notes: true
