@@ -1,7 +1,7 @@
 {
   "nome": "liquido",
   "descricao": "Conjunto de ferramentas para desenvolvimento de aplicações para a internet 100% em português, escrito em Delégua.",
-  "versao": "0.1.0",
+  "versao": "0.1.1",
   "realizacoes": ["node", "llvm"],
   "pontoDeEntrada": "fontes/liquido.delegua",
   "executaveis": { "liquido": "fontes/ilc.delegua" },
