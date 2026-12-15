@@ -1,0 +1,772 @@
+// Gerador de rotas e visões CRUD a partir de modelos em `modelos/*.delegua`.
+//
+// Portado do comando `liquido gerar` do Líquido original (GeradorRotas + GeradorVisoes),
+// suportando os motores `lincones`, `delegua-entidades` e `pitugues`.
+importar tudo como arquivos de "arquivos"
+importar { comecaCom, ehLetraOuDigito, removerAcentos, repetir, terminaCom } de "../utilidades/texto.delegua"
+
+// Pluraliza substantivos comuns em português (equivalente básico a `@designliquido/flexoes`).
+funcao pluralizar(palavra: texto): texto {
+    var base: texto = ("" + palavra).aparar().minusculo()
+    se (base == "") { retorna "" }
+    se (base == "pao" ou base == "pão") { retorna base.subtexto(0, base.tamanho() - 1) + "es" }
+    se (base == "mao" ou base == "mão") { retorna base + "s" }
+    se (base == "irmao" ou base == "irmão") { retorna base + "s" }
+    se (base == "cidadao" ou base == "cidadão") { retorna base + "s" }
+    se (terminaCom(base, "ão")) {
+        retorna base.subtexto(0, base.tamanho() - 2) + "ões"
+    }
+    se (terminaCom(base, "ao")) {
+        retorna base.subtexto(0, base.tamanho() - 2) + "oes"
+    }
+    se (terminaCom(base, "m")) {
+        retorna base.subtexto(0, base.tamanho() - 1) + "ns"
+    }
+    se (terminaCom(base, "r") ou terminaCom(base, "z")) {
+        retorna base + "es"
+    }
+    se (terminaCom(base, "ês")) {
+        retorna base.subtexto(0, base.tamanho() - 2) + "eses"
+    }
+    se (terminaCom(base, "s") ou terminaCom(base, "x")) {
+        retorna base
+    }
+    se (terminaCom(base, "al") ou terminaCom(base, "el") ou terminaCom(base, "ol") ou terminaCom(base, "ul")) {
+        retorna base.subtexto(0, base.tamanho() - 1) + "is"
+    }
+    se (terminaCom(base, "il")) {
+        retorna base.subtexto(0, base.tamanho() - 2) + "is"
+    }
+    retorna base + "s"
+}
+
+// Lista os nomes (sem extensão) dos modelos encontrados em `modelos/`.
+funcao obterTodosModelos(diretorioProjeto: texto): texto[] {
+    var diretorioModelos: texto = arquivos.juntarCaminhos(diretorioProjeto, "modelos")
+    var opcoes: texto[] = []
+    se (nao arquivos.eDiretorio(diretorioModelos)) { retorna opcoes }
+    var listados: texto[] = arquivos.listarDiretorio(diretorioModelos)
+    para (var i: inteiro = 0; i < listados.tamanho(); i = i + 1) {
+        var arquivo: texto = "" + listados[i]
+        se (terminaCom(arquivo, ".delegua")) {
+            opcoes.adicionar(arquivo.subtexto(0, arquivo.tamanho() - 8))
+        } senao se (terminaCom(arquivo, ".pitu")) {
+            opcoes.adicionar(arquivo.subtexto(0, arquivo.tamanho() - 5))
+        }
+    }
+    retorna opcoes.ordenar()
+}
+
+// Lê o motor configurado em `configuracao.delprops`: `delegua-entidades`, `pitugues` ou `lincones`.
+funcao lerMotorConfigurado(diretorioProjeto: texto): texto {
+    var caminhoConfig: texto = arquivos.juntarCaminhos(diretorioProjeto, "configuracao.delprops")
+    se (nao arquivos.eArquivo(caminhoConfig)) { retorna "lincones" }
+    var conteudo: texto = arquivos.lerTexto(caminhoConfig)
+    se (conteudo == nulo) { retorna "lincones" }
+    se (conteudo.inclui("delegua-entidades")) { retorna "delegua-entidades" }
+    var semAcento: texto = removerAcentos(conteudo).minusculo()
+    se (semAcento.inclui("liquido.linguagem = 'pitugues'") ou semAcento.inclui("liquido.linguagem = \"pitugues\"")) {
+        retorna "pitugues"
+    }
+    retorna "lincones"
+}
+
+// Remove comentários `//` e `/* ... */` preservando quebras de linha.
+funcao removerComentarios(codigo: texto): texto {
+    var origem: texto = "" + codigo
+    var resultado: texto = ""
+    var i: inteiro = 0
+    var n: inteiro = origem.tamanho()
+    var emLinha: lógico = falso
+    var emBloco: lógico = falso
+    var aspa: texto = ""
+    enquanto (i < n) {
+        var c: texto = origem[i]
+        var proximo: texto = ""
+        se (i + 1 < n) { proximo = origem[i + 1] }
+        se (emLinha) {
+            se (c == "\n") {
+                emLinha = falso
+                resultado = resultado + "\n"
+            }
+            i = i + 1
+            continua
+        }
+        se (emBloco) {
+            se (c == "*" e proximo == "/") {
+                emBloco = falso
+                i = i + 2
+                continua
+            }
+            se (c == "\n") { resultado = resultado + "\n" }
+            i = i + 1
+            continua
+        }
+        se (aspa != "") {
+            resultado = resultado + c
+            se (c == "\\" e i + 1 < n) {
+                resultado = resultado + proximo
+                i = i + 2
+                continua
+            }
+            se (c == aspa) { aspa = "" }
+            i = i + 1
+            continua
+        }
+        se (c == "\"" ou c == "'") {
+            aspa = c
+            resultado = resultado + c
+            i = i + 1
+            continua
+        }
+        se (c == "/" e proximo == "/") {
+            emLinha = verdadeiro
+            i = i + 2
+            continua
+        }
+        se (c == "/" e proximo == "*") {
+            emBloco = verdadeiro
+            i = i + 2
+            continua
+        }
+        resultado = resultado + c
+        i = i + 1
+    }
+    retorna resultado
+}
+
+funcao extrairIdentificador(linha: texto, inicio: inteiro): texto {
+    var resultado: texto = ""
+    var i: inteiro = inicio
+    var n: inteiro = linha.tamanho()
+    enquanto (i < n) {
+        var c: texto = linha[i]
+        se (ehLetraOuDigito(c) ou "áàâãäéèêëíìîïóòôõöúùûüçÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇ".inclui(c)) {
+            resultado = resultado + c
+            i = i + 1
+        } senao {
+            sustar
+        }
+    }
+    retorna resultado
+}
+
+// Analisa o código de um arquivo de modelo e devolve uma lista de classes:
+// [{ "nome": "Artigo", "propriedades": [{ "nome": "id", "tipo": "numero", "chave": falso }, ...] }]
+funcao analisarModelos(codigo: texto): vetor {
+    var limpo: texto = removerComentarios(codigo)
+    var linhas: texto[] = limpo.dividir("\n")
+    var modelos: vetor = []
+    var emClasse: lógico = falso
+    var nomeClasse: texto = ""
+    var propriedades: vetor = []
+    var profundidade: inteiro = 0
+    var proximaChave: lógico = falso
+
+    para (var i: inteiro = 0; i < linhas.tamanho(); i = i + 1) {
+        var linha: texto = linhas[i].aparar()
+        se (linha == "") { continua }
+
+        se (nao emClasse) {
+            se (comecaCom(linha, "classe ")) {
+                var resto: texto = linha.subtexto(7, linha.tamanho()).aparar()
+                nomeClasse = extrairIdentificador(resto, 0)
+                propriedades = []
+                proximaChave = falso
+                profundidade = 0
+                para (var k: inteiro = 0; k < linha.tamanho(); k = k + 1) {
+                    se (linha[k] == "{") { profundidade = profundidade + 1 }
+                    senao se (linha[k] == "}") { profundidade = profundidade - 1 }
+                }
+                se (nomeClasse != "" e profundidade > 0) {
+                    emClasse = verdadeiro
+                }
+            }
+            continua
+        }
+
+        // Dentro de uma classe: só coletamos propriedades no nível 1.
+        se (profundidade == 1) {
+            se (comecaCom(linha, "@chave")) {
+                proximaChave = verdadeiro
+                continua
+            }
+            se (comecaCom(linha, "@")) {
+                continua
+            }
+            se (nao comecaCom(linha, "}") e nao comecaCom(linha, "funcao ") e nao comecaCom(linha, "função ") e nao comecaCom(linha, "construtor") e nao linha.inclui("(") e linha.inclui(":")) {
+                var declaracao: texto = linha
+                se (comecaCom(declaracao, "var ")) {
+                    declaracao = declaracao.subtexto(4, declaracao.tamanho()).aparar()
+                }
+                var posicaoDoisPontos: inteiro = declaracao.encontrar(":")
+                se (posicaoDoisPontos > 0) {
+                    var nomeProp: texto = declaracao.subtexto(0, posicaoDoisPontos).aparar()
+                    var restoTipo: texto = declaracao.subtexto(posicaoDoisPontos + 1, declaracao.tamanho()).aparar()
+                    var posicaoIgual: inteiro = restoTipo.encontrar("=")
+                    se (posicaoIgual >= 0) {
+                        restoTipo = restoTipo.subtexto(0, posicaoIgual).aparar()
+                    }
+                    se (nomeProp != "") {
+                        propriedades.adicionar({
+                            "nome": nomeProp,
+                            "tipo": restoTipo,
+                            "chave": proximaChave
+                        })
+                        proximaChave = falso
+                    }
+                }
+            } senao {
+                proximaChave = falso
+            }
+        }
+
+        para (var j: inteiro = 0; j < linha.tamanho(); j = j + 1) {
+            se (linha[j] == "{") { profundidade = profundidade + 1 }
+            senao se (linha[j] == "}") { profundidade = profundidade - 1 }
+        }
+        se (profundidade <= 0) {
+            modelos.adicionar({
+                "nome": nomeClasse,
+                "propriedades": propriedades
+            })
+            emClasse = falso
+            nomeClasse = ""
+            propriedades = []
+            proximaChave = falso
+        }
+    }
+    retorna modelos
+}
+
+funcao obterNomeChave(modelo: dicionário): texto {
+    var propriedades: vetor = modelo["propriedades"]
+    para (var i: inteiro = 0; i < propriedades.tamanho(); i = i + 1) {
+        se (propriedades[i]["chave"] == verdadeiro) {
+            retorna "" + propriedades[i]["nome"]
+        }
+    }
+    para (var j: inteiro = 0; j < propriedades.tamanho(); j = j + 1) {
+        se (propriedades[j]["nome"] == "id") {
+            retorna "id"
+        }
+    }
+    retorna "id"
+}
+
+funcao obterCamposNaoChave(modelo: dicionário): vetor {
+    var chave: texto = obterNomeChave(modelo)
+    var resultado: vetor = []
+    var propriedades: vetor = modelo["propriedades"]
+    para (var i: inteiro = 0; i < propriedades.tamanho(); i = i + 1) {
+        se (propriedades[i]["nome"] != chave) {
+            resultado.adicionar(propriedades[i])
+        }
+    }
+    retorna resultado
+}
+
+funcao indentar(nivel: inteiro): texto {
+    retorna repetir("    ", nivel)
+}
+
+funcao extensaoDoMotor(motor: texto): texto {
+    se (motor == "pitugues") { retorna ".pitu" }
+    retorna ".delegua"
+}
+
+funcao linhaImportacaoModelo(nomeModelo: texto, motor: texto, niveisAcima: inteiro): texto {
+    se (motor != "delegua-entidades") { retorna "" }
+    var prefixo: texto = repetir("../", niveisAcima)
+    var arquivoModelo: texto = nomeModelo.minusculo() + ".delegua"
+    retorna "importar { " + nomeModelo + " } de \"" + prefixo + "modelos/" + arquivoModelo + "\"\n\n"
+}
+
+funcao conteudoRotaInicialSemId(modelo: dicionário, motor: texto): texto {
+    var nomeModelo: texto = "" + modelo["nome"]
+    var nomePlural: texto = pluralizar(nomeModelo.minusculo())
+
+    se (motor == "delegua-entidades") {
+        var rotaGet: texto =
+            "liquido.rotaGet(funcao(requisicao, resposta) {\n" +
+            indentar(1) + "var colecao = contexto.colecao(" + nomeModelo + ")\n" +
+            indentar(1) + "var resultados = colecao.todos()\n" +
+            indentar(1) + "resposta.lmht({\"linhas\": resultados}).status(200)\n" +
+            "})\n\n"
+        var rotaPost: texto =
+            "liquido.rotaPost(funcao(requisicao, resposta) {\n" +
+            indentar(1) + "var corpo = requisicao.corpo\n" +
+            indentar(1) + "var colecao = contexto.colecao(" + nomeModelo + ")\n" +
+            indentar(1) + "colecao.salvar(corpo)\n" +
+            indentar(1) + "resposta.redirecionar(\"/" + nomePlural + "\")\n" +
+            "})\n\n"
+        retorna linhaImportacaoModelo(nomeModelo, motor, 2) + rotaGet + rotaPost
+    }
+
+    var campos: vetor = obterCamposNaoChave(modelo)
+    var nomesColunas: texto[] = []
+    var marcadores: texto[] = []
+    var valores: texto[] = []
+    para (var i: inteiro = 0; i < campos.tamanho(); i = i + 1) {
+        var nomeCampo: texto = "" + campos[i]["nome"]
+        nomesColunas.adicionar(nomeCampo)
+        marcadores.adicionar("?")
+        valores.adicionar("corpo." + nomeCampo)
+    }
+    var colunas: texto = nomesColunas.juntar(", ")
+    var placeholders: texto = marcadores.juntar(", ")
+    var valoresInserir: texto = valores.juntar(", ")
+
+    se (motor == "pitugues") {
+        var rotaGetPitu: texto =
+            "funcao rota_get(requisicao, resposta):\n" +
+            indentar(1) + "resultados = lincones.executar(\"SELECIONAR * DE " + nomePlural + "\")\n" +
+            indentar(1) + "linhas = []\n" +
+            indentar(1) + "se resultados != nulo e resultados[0] != nulo:\n" +
+            indentar(2) + "linhas = resultados[0].linhasRetornadas\n\n" +
+            indentar(1) + "resposta.lmht({\"linhas\": linhas}).status(200)\n\n"
+        var rotaPostPitu: texto =
+            "funcao rota_post(requisicao, resposta):\n" +
+            indentar(1) + "corpo = requisicao.corpo\n" +
+            indentar(1) + "lincones.executar(\"INSERIR EM " + nomePlural + " (" + colunas + ") VALORES (" + placeholders + ")\", [" + valoresInserir + "])\n" +
+            indentar(1) + "resposta.redirecionar(\"/" + nomePlural + "\")\n\n"
+        retorna rotaGetPitu + rotaPostPitu +
+            "liquido.rotaGet(rota_get)\n" +
+            "liquido.rotaPost(rota_post)\n"
+    }
+
+    var rotaGetLincones: texto =
+        "liquido.rotaGet(funcao(requisicao, resposta) {\n" +
+        indentar(1) + "var resultados = lincones.executar(\"SELECIONAR * DE " + nomePlural + "\")\n" +
+        indentar(1) + "var linhas = []\n" +
+        indentar(1) + "se (resultados != nulo e resultados[0] != nulo) {\n" +
+        indentar(2) + "linhas = resultados[0].linhasRetornadas\n" +
+        indentar(1) + "}\n" +
+        indentar(1) + "resposta.lmht({\"linhas\": linhas}).status(200)\n" +
+        "})\n\n"
+    var rotaPostLincones: texto =
+        "liquido.rotaPost(funcao(requisicao, resposta) {\n" +
+        indentar(1) + "var corpo = requisicao.corpo\n" +
+        indentar(1) + "lincones.executar(\"INSERIR EM " + nomePlural + " (" + colunas + ") VALORES (" + placeholders + ")\", [" + valoresInserir + "])\n" +
+        indentar(1) + "resposta.redirecionar(\"/" + nomePlural + "\")\n" +
+        "})\n\n"
+    retorna rotaGetLincones + rotaPostLincones
+}
+
+funcao conteudoRotaFormularioNovo(motor: texto): texto {
+    se (motor == "pitugues") {
+        retorna "funcao rota_get(requisicao, resposta):\n" +
+            indentar(1) + "resposta.lmht(\"adicionar\", {}).status(200)\n\n" +
+            "liquido.rotaGet(rota_get)\n"
+    }
+    retorna "liquido.rotaGet(funcao(requisicao, resposta) {\n" +
+        indentar(1) + "resposta.lmht(\"adicionar\", {}).status(200)\n" +
+        "})\n"
+}
+
+funcao conteudoRotaInicialComId(modelo: dicionário, motor: texto): texto {
+    var nomeModelo: texto = "" + modelo["nome"]
+    var nomeSingular: texto = nomeModelo.minusculo()
+    var nomePlural: texto = pluralizar(nomeSingular)
+    var nomeChave: texto = obterNomeChave(modelo)
+
+    se (motor == "delegua-entidades") {
+        retorna linhaImportacaoModelo(nomeModelo, motor, 3) +
+            "liquido.rotaGet(funcao(requisicao, resposta) {\n" +
+            indentar(1) + "var colecao = contexto.colecao(" + nomeModelo + ")\n" +
+            indentar(1) + "var registro = colecao.buscarPorId(requisicao.parametros." + nomeChave + ")\n" +
+            indentar(1) + "se (registro == nulo) {\n" +
+            indentar(2) + "resposta.status(404)\n" +
+            indentar(1) + "} senao {\n" +
+            indentar(2) + "resposta.lmht(\"detalhes\", {\"" + nomeSingular + "\": registro}).status(200)\n" +
+            indentar(1) + "}\n" +
+            "})\n\n"
+    }
+
+    se (motor == "pitugues") {
+        retorna "funcao rota_get(requisicao, resposta):\n" +
+            indentar(1) + "resultados = lincones.executar(\"SELECIONAR * DE " + nomePlural + " ONDE " + nomeChave + " = ?\", [requisicao.parametros." + nomeChave + "])\n" +
+            indentar(1) + "se resultados != nulo e resultados[0] != nulo e resultados[0].linhasRetornadas.tamanho() > 0:\n" +
+            indentar(2) + "resposta.lmht(\"detalhes\", {\"" + nomeSingular + "\": resultados[0].linhasRetornadas[0]}).status(200)\n" +
+            indentar(1) + "senao:\n" +
+            indentar(2) + "resposta.status(404)\n\n" +
+            "liquido.rotaGet(rota_get)\n"
+    }
+
+    retorna "liquido.rotaGet(funcao(requisicao, resposta) {\n" +
+        indentar(1) + "var resultados = lincones.executar(\"SELECIONAR * DE " + nomePlural + " ONDE " + nomeChave + " = ?\", [requisicao.parametros." + nomeChave + "])\n" +
+        indentar(1) + "se (resultados != nulo e resultados[0] != nulo e resultados[0].linhasRetornadas.tamanho() > 0) {\n" +
+        indentar(2) + "resposta.lmht(\"detalhes\", {\"" + nomeSingular + "\": resultados[0].linhasRetornadas[0]}).status(200)\n" +
+        indentar(1) + "} senao {\n" +
+        indentar(2) + "resposta.status(404)\n" +
+        indentar(1) + "}\n" +
+        "})\n\n"
+}
+
+funcao conteudoRotaEditar(modelo: dicionário, motor: texto): texto {
+    var nomeModelo: texto = "" + modelo["nome"]
+    var nomeSingular: texto = nomeModelo.minusculo()
+    var nomePlural: texto = pluralizar(nomeSingular)
+    var nomeChave: texto = obterNomeChave(modelo)
+
+    se (motor == "delegua-entidades") {
+        var rotaGet: texto =
+            "liquido.rotaGet(funcao(requisicao, resposta) {\n" +
+            indentar(1) + "var colecao = contexto.colecao(" + nomeModelo + ")\n" +
+            indentar(1) + "var registro = colecao.buscarPorId(requisicao.parametros." + nomeChave + ")\n" +
+            indentar(1) + "se (registro == nulo) {\n" +
+            indentar(2) + "resposta.status(404)\n" +
+            indentar(1) + "} senao {\n" +
+            indentar(2) + "resposta.lmht(\"editar\", {\"" + nomeSingular + "\": registro}).status(200)\n" +
+            indentar(1) + "}\n" +
+            "})\n\n"
+        var rotaPost: texto =
+            "liquido.rotaPost(funcao(requisicao, resposta) {\n" +
+            indentar(1) + "var corpo = requisicao.corpo\n" +
+            indentar(1) + "var colecao = contexto.colecao(" + nomeModelo + ")\n" +
+            indentar(1) + "colecao.modificar(corpo)\n" +
+            indentar(1) + "resposta.redirecionar(\"/" + nomePlural + "\")\n" +
+            "})\n\n"
+        retorna linhaImportacaoModelo(nomeModelo, motor, 3) + rotaGet + rotaPost
+    }
+
+    var campos: vetor = obterCamposNaoChave(modelo)
+    var atribuicoes: texto[] = []
+    var valores: texto[] = []
+    para (var i: inteiro = 0; i < campos.tamanho(); i = i + 1) {
+        var nomeCampo: texto = "" + campos[i]["nome"]
+        atribuicoes.adicionar(nomeCampo + " = ?")
+        valores.adicionar("corpo." + nomeCampo)
+    }
+    valores.adicionar("requisicao.parametros." + nomeChave)
+    var definir: texto = atribuicoes.juntar(", ")
+    var valoresAtualizar: texto = valores.juntar(", ")
+
+    se (motor == "pitugues") {
+        var rotaGetPitu: texto =
+            "funcao rota_get(requisicao, resposta):\n" +
+            indentar(1) + "resultados = lincones.executar(\"SELECIONAR * DE " + nomePlural + " ONDE " + nomeChave + " = ?\", [requisicao.parametros." + nomeChave + "])\n" +
+            indentar(1) + "se resultados != nulo e resultados[0] != nulo e resultados[0].linhasRetornadas.tamanho() > 0:\n" +
+            indentar(2) + "resposta.lmht(\"editar\", {\"" + nomeSingular + "\": resultados[0].linhasRetornadas[0]}).status(200)\n" +
+            indentar(1) + "senao:\n" +
+            indentar(2) + "resposta.status(404)\n\n"
+        var rotaPostPitu: texto =
+            "funcao rota_post(requisicao, resposta):\n" +
+            indentar(1) + "corpo = requisicao.corpo\n" +
+            indentar(1) + "lincones.executar(\"ATUALIZAR " + nomePlural + " DEFINIR " + definir + " ONDE " + nomeChave + " = ?\", [" + valoresAtualizar + "])\n" +
+            indentar(1) + "resposta.redirecionar(\"/" + nomePlural + "\")\n\n"
+        retorna rotaGetPitu + rotaPostPitu +
+            "liquido.rotaGet(rota_get)\n" +
+            "liquido.rotaPost(rota_post)\n"
+    }
+
+    var rotaGetLincones: texto =
+        "liquido.rotaGet(funcao(requisicao, resposta) {\n" +
+        indentar(1) + "var resultados = lincones.executar(\"SELECIONAR * DE " + nomePlural + " ONDE " + nomeChave + " = ?\", [requisicao.parametros." + nomeChave + "])\n" +
+        indentar(1) + "se (resultados != nulo e resultados[0] != nulo e resultados[0].linhasRetornadas.tamanho() > 0) {\n" +
+        indentar(2) + "resposta.lmht(\"editar\", {\"" + nomeSingular + "\": resultados[0].linhasRetornadas[0]}).status(200)\n" +
+        indentar(1) + "} senao {\n" +
+        indentar(2) + "resposta.status(404)\n" +
+        indentar(1) + "}\n" +
+        "})\n\n"
+    var rotaPostLincones: texto =
+        "liquido.rotaPost(funcao(requisicao, resposta) {\n" +
+        indentar(1) + "var corpo = requisicao.corpo\n" +
+        indentar(1) + "lincones.executar(\"ATUALIZAR " + nomePlural + " DEFINIR " + definir + " ONDE " + nomeChave + " = ?\", [" + valoresAtualizar + "])\n" +
+        indentar(1) + "resposta.redirecionar(\"/" + nomePlural + "\")\n" +
+        "})\n\n"
+    retorna rotaGetLincones + rotaPostLincones
+}
+
+funcao conteudoRotaExcluir(modelo: dicionário, motor: texto): texto {
+    var nomeModelo: texto = "" + modelo["nome"]
+    var nomeSingular: texto = nomeModelo.minusculo()
+    var nomePlural: texto = pluralizar(nomeSingular)
+    var nomeChave: texto = obterNomeChave(modelo)
+
+    se (motor == "delegua-entidades") {
+        var rotaGet: texto =
+            "liquido.rotaGet(funcao(requisicao, resposta) {\n" +
+            indentar(1) + "var colecao = contexto.colecao(" + nomeModelo + ")\n" +
+            indentar(1) + "var registro = colecao.buscarPorId(requisicao.parametros." + nomeChave + ")\n" +
+            indentar(1) + "se (registro == nulo) {\n" +
+            indentar(2) + "resposta.status(404)\n" +
+            indentar(1) + "} senao {\n" +
+            indentar(2) + "resposta.lmht(\"excluir\", {\"" + nomeSingular + "\": registro}).status(200)\n" +
+            indentar(1) + "}\n" +
+            "})\n\n"
+        var rotaPost: texto =
+            "liquido.rotaPost(funcao(requisicao, resposta) {\n" +
+            indentar(1) + "var colecao = contexto.colecao(" + nomeModelo + ")\n" +
+            indentar(1) + "colecao.remover(requisicao.parametros." + nomeChave + ")\n" +
+            indentar(1) + "resposta.redirecionar(\"/" + nomePlural + "\")\n" +
+            "})\n\n"
+        retorna linhaImportacaoModelo(nomeModelo, motor, 3) + rotaGet + rotaPost
+    }
+
+    se (motor == "pitugues") {
+        var rotaGetPitu: texto =
+            "funcao rota_get(requisicao, resposta):\n" +
+            indentar(1) + "resultados = lincones.executar(\"SELECIONAR * DE " + nomePlural + " ONDE " + nomeChave + " = ?\", [requisicao.parametros." + nomeChave + "])\n" +
+            indentar(1) + "se resultados != nulo e resultados[0] != nulo e resultados[0].linhasRetornadas.tamanho() > 0:\n" +
+            indentar(2) + "resposta.lmht(\"excluir\", {\"" + nomeSingular + "\": resultados[0].linhasRetornadas[0]}).status(200)\n" +
+            indentar(1) + "senao:\n" +
+            indentar(2) + "resposta.status(404)\n\n"
+        var rotaPostPitu: texto =
+            "funcao rota_post(requisicao, resposta):\n" +
+            indentar(1) + "lincones.executar(\"EXCLUIR EM " + nomePlural + " ONDE " + nomeChave + " = ?\", [requisicao.parametros." + nomeChave + "])\n" +
+            indentar(1) + "resposta.redirecionar(\"/" + nomePlural + "\")\n\n"
+        retorna rotaGetPitu + rotaPostPitu +
+            "liquido.rotaGet(rota_get)\n" +
+            "liquido.rotaPost(rota_post)\n"
+    }
+
+    var rotaGetLincones: texto =
+        "liquido.rotaGet(funcao(requisicao, resposta) {\n" +
+        indentar(1) + "var resultados = lincones.executar(\"SELECIONAR * DE " + nomePlural + " ONDE " + nomeChave + " = ?\", [requisicao.parametros." + nomeChave + "])\n" +
+        indentar(1) + "se (resultados != nulo e resultados[0] != nulo e resultados[0].linhasRetornadas.tamanho() > 0) {\n" +
+        indentar(2) + "resposta.lmht(\"excluir\", {\"" + nomeSingular + "\": resultados[0].linhasRetornadas[0]}).status(200)\n" +
+        indentar(1) + "} senao {\n" +
+        indentar(2) + "resposta.status(404)\n" +
+        indentar(1) + "}\n" +
+        "})\n\n"
+    var rotaPostLincones: texto =
+        "liquido.rotaPost(funcao(requisicao, resposta) {\n" +
+        indentar(1) + "lincones.executar(\"EXCLUIR EM " + nomePlural + " ONDE " + nomeChave + " = ?\", [requisicao.parametros." + nomeChave + "])\n" +
+        indentar(1) + "resposta.redirecionar(\"/" + nomePlural + "\")\n" +
+        "})\n\n"
+    retorna rotaGetLincones + rotaPostLincones
+}
+
+// ── Gerador de visões LMHT ──────────────────────────────────────────────────
+
+funcao camposDetalhesLmht(modelo: dicionário, prefixo: texto): texto {
+    var linhas: texto[] = []
+    var propriedades: vetor = modelo["propriedades"]
+    para (var i: inteiro = 0; i < propriedades.tamanho(); i = i + 1) {
+        var nomeProp: texto = "" + propriedades[i]["nome"]
+        linhas.adicionar(indentar(3) + "<termo>" + nomeProp + "</termo>")
+        linhas.adicionar(indentar(3) + "<definição>{{" + prefixo + nomeProp + "}}</definição>")
+    }
+    retorna linhas.juntar("\n")
+}
+
+funcao camposFormularioLmht(modelo: dicionário, prefixo: texto): texto {
+    var linhas: texto[] = []
+    var propriedades: vetor = modelo["propriedades"]
+    para (var i: inteiro = 0; i < propriedades.tamanho(); i = i + 1) {
+        var nomeProp: texto = "" + propriedades[i]["nome"]
+        linhas.adicionar(indentar(4) + "<etiqueta para=\"" + nomeProp + "\">" + nomeProp + "</etiqueta>")
+        linhas.adicionar(indentar(4) + "<campo tipo=\"texto\" id=\"" + nomeProp + "\" nome=\"" + nomeProp + "\" valor=\"{{" + prefixo + nomeProp + "}}\" />")
+    }
+    retorna linhas.juntar("\n")
+}
+
+funcao conteudoVisaoInicial(modelo: dicionário): texto {
+    var nomeModelo: texto = "" + modelo["nome"]
+    var nomePlural: texto = pluralizar(nomeModelo.minusculo())
+    var nomeChave: texto = obterNomeChave(modelo)
+    var propriedades: vetor = modelo["propriedades"]
+
+    var colunasCabeca: texto[] = []
+    var colunasCorpo: texto[] = []
+    para (var i: inteiro = 0; i < propriedades.tamanho(); i = i + 1) {
+        var nomeProp: texto = "" + propriedades[i]["nome"]
+        colunasCabeca.adicionar(indentar(5) + "<célula>" + nomeProp + "</célula>")
+        colunasCorpo.adicionar(indentar(5) + "<célula>{{" + nomeProp + "}}</célula>")
+    }
+
+    var linhaCabeca: texto = indentar(4) + "<linha>\n" +
+        colunasCabeca.juntar("\n") +
+        "\n" + indentar(5) + "<célula>Ações</célula>" +
+        "\n" + indentar(4) + "</linha>"
+    var cabecaTabela: texto = indentar(3) + "<cabeça-tabela>\n" + linhaCabeca + "\n" + indentar(3) + "</cabeça-tabela>"
+
+    var linhaCorpo: texto = indentar(4) + "<linha>\n" +
+        colunasCorpo.juntar("\n") +
+        "\n" + indentar(5) + "<célula>" +
+        "\n" + indentar(6) + "<ligação destino=\"/" + nomePlural + "/{{" + nomeChave + "}}\">Detalhes</ligação> |" +
+        "\n" + indentar(6) + "<ligação destino=\"/" + nomePlural + "/{{" + nomeChave + "}}/editar\">Editar</ligação> |" +
+        "\n" + indentar(6) + "<ligação destino=\"/" + nomePlural + "/{{" + nomeChave + "}}/excluir\">Excluir</ligação>" +
+        "\n" + indentar(5) + "</célula>" +
+        "\n" + indentar(4) + "</linha>"
+    var corpoTabela: texto = indentar(3) + "<corpo-tabela>\n" +
+        indentar(3) + "{{#cada linhas}}\n" +
+        linhaCorpo + "\n" +
+        indentar(3) + "{{/cada}}\n" +
+        indentar(3) + "</corpo-tabela>"
+
+    var tabela: texto = indentar(2) + "<tabela>\n" + cabecaTabela + "\n" + corpoTabela + "\n" + indentar(2) + "</tabela>"
+    retorna "<lmht>\n" +
+        indentar(1) + "<cabeça><título>Listagem de Entidades " + nomeModelo + "</título></cabeça>\n" +
+        indentar(1) + "<corpo>\n" + tabela + "\n" + indentar(1) + "</corpo>\n" +
+        "</lmht>"
+}
+
+funcao conteudoVisaoDetalhes(modelo: dicionário): texto {
+    var nomeModelo: texto = "" + modelo["nome"]
+    var nomeSingular: texto = nomeModelo.minusculo()
+    var nomePlural: texto = pluralizar(nomeSingular)
+    var nomeChave: texto = obterNomeChave(modelo)
+    var prefixo: texto = nomeSingular + "."
+
+    var corpo: texto = indentar(2) + "<titulo1>Detalhes de " + nomeModelo + "</titulo1>\n" +
+        indentar(2) + "<lista-definições>\n" +
+        camposDetalhesLmht(modelo, prefixo) + "\n" +
+        indentar(2) + "</lista-definições>\n\n" +
+        indentar(2) + "<ligação destino=\"/" + nomePlural + "/{{" + prefixo + nomeChave + "}}/editar\">Editar</ligação> |\n" +
+        indentar(2) + "<ligação destino=\"/" + nomePlural + "/{{" + prefixo + nomeChave + "}}/excluir\">Excluir</ligação>\n"
+
+    retorna "<lmht>\n" +
+        indentar(1) + "<cabeça><título>Detalhes de " + nomeModelo + "</título></cabeça>\n" +
+        indentar(1) + "<corpo>\n" + corpo + "\n" + indentar(1) + "</corpo>\n" +
+        "</lmht>"
+}
+
+funcao conteudoVisaoAdicionar(modelo: dicionário): texto {
+    var nomeModelo: texto = "" + modelo["nome"]
+    var nomePlural: texto = pluralizar(nomeModelo.minusculo())
+
+    var corpo: texto = indentar(2) + "<titulo1>Adicionar " + nomeModelo + "</titulo1>\n" +
+        indentar(2) + "<formulário método=\"POST\" ação=\"/" + nomePlural + "\">\n" +
+        indentar(3) + "<campos>\n" +
+        camposFormularioLmht(modelo, "") + "\n" +
+        indentar(3) + "</campos>\n\n\n" +
+        indentar(3) + "<campo tipo=\"enviar\" valor=\"Adicionar\" />\n" +
+        indentar(2) + "</formulário>\n"
+
+    retorna "<lmht>\n" +
+        indentar(1) + "<cabeça><título>Adicionar " + nomeModelo + "</título></cabeça>\n" +
+        indentar(1) + "<corpo>\n" + corpo + "\n" + indentar(1) + "</corpo>\n" +
+        "</lmht>"
+}
+
+funcao conteudoVisaoEditar(modelo: dicionário): texto {
+    var nomeModelo: texto = "" + modelo["nome"]
+    var nomeSingular: texto = nomeModelo.minusculo()
+    var nomePlural: texto = pluralizar(nomeSingular)
+    var nomeChave: texto = obterNomeChave(modelo)
+    var prefixo: texto = nomeSingular + "."
+
+    var corpo: texto = indentar(2) + "<titulo1>Editar " + nomeModelo + "</titulo1>\n" +
+        indentar(2) + "<formulário método=\"POST\" ação=\"/" + nomePlural + "/{{" + prefixo + nomeChave + "}}/editar\">\n" +
+        indentar(3) + "<campos>\n" +
+        indentar(4) + "<campo tipo=\"escondido\" id=\"" + nomeChave + "\" nome=\"" + nomeChave + "\" valor=\"{{" + prefixo + nomeChave + "}}\" />\n" +
+        camposFormularioLmht(modelo, prefixo) + "\n\n" +
+        indentar(4) + "<campo tipo=\"enviar\" valor=\"Atualizar\" />\n\n" +
+        indentar(3) + "</campos>\n" +
+        indentar(2) + "</formulário>\n"
+
+    retorna "<lmht>\n" +
+        indentar(1) + "<cabeça><título>Editar " + nomeModelo + "</título></cabeça>\n" +
+        indentar(1) + "<corpo>\n" + corpo + "\n" + indentar(1) + "</corpo>\n" +
+        "</lmht>"
+}
+
+funcao conteudoVisaoExcluir(modelo: dicionário): texto {
+    var nomeModelo: texto = "" + modelo["nome"]
+    var nomeSingular: texto = nomeModelo.minusculo()
+    var nomePlural: texto = pluralizar(nomeSingular)
+    var nomeChave: texto = obterNomeChave(modelo)
+    var prefixo: texto = nomeSingular + "."
+
+    var corpo: texto = indentar(2) + "<titulo1>Confirmar Exclusão de " + nomeModelo + "</titulo1>\n" +
+        indentar(2) + "<titulo3>Tem certeza de que deseja excluir o registro abaixo?</titulo3>\n" +
+        indentar(2) + "<lista-definições>\n" +
+        camposDetalhesLmht(modelo, prefixo) + "\n" +
+        indentar(2) + "</lista-definições>\n" +
+        indentar(2) + "<formulário método=\"POST\" ação=\"/" + nomePlural + "/{{" + prefixo + nomeChave + "}}/excluir\">\n" +
+        indentar(3) + "<campo tipo=\"escondido\" id=\"" + nomeChave + "\" nome=\"" + nomeChave + "\" valor=\"{{" + prefixo + nomeChave + "}}\" />\n" +
+        indentar(3) + "<campo tipo=\"enviar\" valor=\"Confirmar Exclusão\" />\n" +
+        indentar(2) + "</formulário>\n"
+
+    retorna "<lmht>\n" +
+        indentar(1) + "<cabeça><título>Confirmar Exclusão de " + nomeModelo + "</título></cabeça>\n" +
+        indentar(1) + "<corpo>\n" + corpo + "\n" + indentar(1) + "</corpo>\n" +
+        "</lmht>"
+}
+
+funcao gravarArquivo(caminho: texto, conteudo: texto): lógico {
+    arquivos.criarDiretorio(arquivos.diretorioPai(caminho))
+    retorna arquivos.escreverTexto(caminho, conteudo)
+}
+
+// Gera as 5 rotas e 5 visões CRUD para todas as classes declaradas em `modelos/<nomeModelo>.delegua`.
+// Devolve `{ "rotas": [...], "visoes": [...], "erro": "" }`.
+funcao gerarCrudDoModelo(diretorioProjeto: texto, nomeModelo: texto): dicionário {
+    var diretorioModelos: texto = arquivos.juntarCaminhos(diretorioProjeto, "modelos")
+    var caminhoModelo: texto = arquivos.juntarCaminhos(diretorioModelos, nomeModelo + ".delegua")
+    se (nao arquivos.eArquivo(caminhoModelo)) {
+        var caminhoPitu: texto = arquivos.juntarCaminhos(diretorioModelos, nomeModelo + ".pitu")
+        se (arquivos.eArquivo(caminhoPitu)) {
+            caminhoModelo = caminhoPitu
+        } senao {
+            retorna { "rotas": [], "visoes": [], "erro": "Modelo não encontrado: " + caminhoModelo }
+        }
+    }
+
+    var codigo: texto = arquivos.lerTexto(caminhoModelo)
+    se (codigo == nulo) {
+        retorna { "rotas": [], "visoes": [], "erro": "Não foi possível ler o modelo: " + caminhoModelo }
+    }
+
+    var modelos: vetor = analisarModelos(codigo)
+    se (modelos.tamanho() == 0) {
+        retorna { "rotas": [], "visoes": [], "erro": "Nenhuma declaração de classe encontrada em " + caminhoModelo }
+    }
+
+    var motor: texto = lerMotorConfigurado(diretorioProjeto)
+    var ext: texto = extensaoDoMotor(motor)
+    var rotasCriadas: texto[] = []
+    var visoesCriadas: texto[] = []
+
+    para (var i: inteiro = 0; i < modelos.tamanho(); i = i + 1) {
+        var modelo: dicionário = modelos[i]
+        var nomePlural: texto = pluralizar(("" + modelo["nome"]).minusculo())
+        var dirRotas: texto = arquivos.juntarCaminhos(arquivos.juntarCaminhos(diretorioProjeto, "rotas"), nomePlural)
+        var dirRotasId: texto = arquivos.juntarCaminhos(dirRotas, "[id]")
+        var dirVisoes: texto = arquivos.juntarCaminhos(arquivos.juntarCaminhos(diretorioProjeto, "visoes"), nomePlural)
+
+        var rInicial: texto = arquivos.juntarCaminhos(dirRotas, "inicial" + ext)
+        gravarArquivo(rInicial, conteudoRotaInicialSemId(modelo, motor))
+        rotasCriadas.adicionar(rInicial)
+
+        var rNovo: texto = arquivos.juntarCaminhos(dirRotas, "novo" + ext)
+        gravarArquivo(rNovo, conteudoRotaFormularioNovo(motor))
+        rotasCriadas.adicionar(rNovo)
+
+        var rIdInicial: texto = arquivos.juntarCaminhos(dirRotasId, "inicial" + ext)
+        gravarArquivo(rIdInicial, conteudoRotaInicialComId(modelo, motor))
+        rotasCriadas.adicionar(rIdInicial)
+
+        var rEditar: texto = arquivos.juntarCaminhos(dirRotasId, "editar" + ext)
+        gravarArquivo(rEditar, conteudoRotaEditar(modelo, motor))
+        rotasCriadas.adicionar(rEditar)
+
+        var rExcluir: texto = arquivos.juntarCaminhos(dirRotasId, "excluir" + ext)
+        gravarArquivo(rExcluir, conteudoRotaExcluir(modelo, motor))
+        rotasCriadas.adicionar(rExcluir)
+
+        var vInicial: texto = arquivos.juntarCaminhos(dirVisoes, "inicial.lmht")
+        gravarArquivo(vInicial, conteudoVisaoInicial(modelo))
+        visoesCriadas.adicionar(vInicial)
+
+        var vDetalhes: texto = arquivos.juntarCaminhos(dirVisoes, "detalhes.lmht")
+        gravarArquivo(vDetalhes, conteudoVisaoDetalhes(modelo))
+        visoesCriadas.adicionar(vDetalhes)
+
+        var vAdicionar: texto = arquivos.juntarCaminhos(dirVisoes, "adicionar.lmht")
+        gravarArquivo(vAdicionar, conteudoVisaoAdicionar(modelo))
+        visoesCriadas.adicionar(vAdicionar)
+
+        var vEditar: texto = arquivos.juntarCaminhos(dirVisoes, "editar.lmht")
+        gravarArquivo(vEditar, conteudoVisaoEditar(modelo))
+        visoesCriadas.adicionar(vEditar)
+
+        var vExcluir: texto = arquivos.juntarCaminhos(dirVisoes, "excluir.lmht")
+        gravarArquivo(vExcluir, conteudoVisaoExcluir(modelo))
+        visoesCriadas.adicionar(vExcluir)
+    }
+
+    retorna { "rotas": rotasCriadas, "visoes": visoesCriadas, "erro": "" }
+}
