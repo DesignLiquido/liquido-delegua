@@ -1,0 +1,104 @@
+importar { grupo, teste, afirmar } de "testes"
+importar tudo como arquivos de "arquivos"
+
+var geradorCrud = importar("../fontes/ilc/gerador_crud.delegua")
+
+grupo("Gerador CRUD: pluralização", funcao() {
+    teste("pluraliza substantivos comuns em português", funcao() {
+        afirmar.igual("artigos", geradorCrud.pluralizar("Artigo"))
+        afirmar.igual("itens", geradorCrud.pluralizar("item"))
+        afirmar.igual("autores", geradorCrud.pluralizar("autor"))
+        afirmar.igual("animais", geradorCrud.pluralizar("animal"))
+        afirmar.igual("perfis", geradorCrud.pluralizar("perfil"))
+        afirmar.igual("sessões", geradorCrud.pluralizar("sessão"))
+    })
+})
+
+grupo("Gerador CRUD: análise de modelos", funcao() {
+    teste("extrai classes, propriedades e decorador @chave", funcao() {
+        var codigo = "// Modelo de artigo\nclasse Artigo {\n    @chave\n    codigo: numero\n    titulo: texto\n    conteudo: texto\n    funcao resumo() {\n        retorna isto.titulo\n    }\n}\n"
+        var modelos = geradorCrud.analisarModelos(codigo)
+        afirmar.igual(1, modelos.tamanho())
+        afirmar.igual("Artigo", modelos[0]["nome"])
+        afirmar.igual(3, modelos[0]["propriedades"].tamanho())
+        afirmar.igual("codigo", geradorCrud.obterNomeChave(modelos[0]))
+        var naoChave = geradorCrud.obterCamposNaoChave(modelos[0])
+        afirmar.igual(2, naoChave.tamanho())
+        afirmar.igual("titulo", naoChave[0]["nome"])
+        afirmar.igual("conteudo", naoChave[1]["nome"])
+    })
+
+    teste("usa id como chave padrão quando não há @chave", funcao() {
+        var codigo = "classe Artigo {\n    id: numero\n    titulo: texto\n}\n"
+        var modelos = geradorCrud.analisarModelos(codigo)
+        afirmar.igual("id", geradorCrud.obterNomeChave(modelos[0]))
+    })
+})
+
+grupo("Gerador CRUD: geração de rotas e visões", funcao() {
+    teste("descobre modelos e gera 5 rotas e 5 visões para LinConEs", funcao() {
+        var base = arquivos.juntarCaminhos(arquivos.diretorioAtual(), "testes/tmp-crud-lincones")
+        arquivos.remover(base)
+        arquivos.criarDiretorio(arquivos.juntarCaminhos(base, "modelos"))
+        arquivos.escreverTexto(
+            arquivos.juntarCaminhos(base, "modelos/artigo.delegua"),
+            "classe Artigo {\n    id: numero\n    titulo: texto\n    conteudo: texto\n}\n"
+        )
+        arquivos.escreverTexto(
+            arquivos.juntarCaminhos(base, "modelos/cliente.delegua"),
+            "classe Cliente {\n    id: numero\n    nome: texto\n}\n"
+        )
+
+        var lista = geradorCrud.obterTodosModelos(base)
+        afirmar.igual(2, lista.tamanho())
+        afirmar.igual("artigo", lista[0])
+        afirmar.igual("cliente", lista[1])
+
+        var resultado = geradorCrud.gerarCrudDoModelo(base, "artigo")
+        afirmar.igual("", resultado["erro"])
+        afirmar.igual(5, resultado["rotas"].tamanho())
+        afirmar.igual(5, resultado["visoes"].tamanho())
+
+        var rotaInicial = arquivos.lerTexto(arquivos.juntarCaminhos(base, "rotas/artigos/inicial.delegua"))
+        afirmar.verdadeiro(rotaInicial.inclui("SELECIONAR * DE artigos"))
+        afirmar.verdadeiro(rotaInicial.inclui("INSERIR EM artigos (titulo, conteudo)"))
+
+        var rotaEditar = arquivos.lerTexto(arquivos.juntarCaminhos(base, "rotas/artigos/[id]/editar.delegua"))
+        afirmar.verdadeiro(rotaEditar.inclui("ATUALIZAR artigos DEFINIR titulo = ?, conteudo = ? ONDE id = ?"))
+
+        var visaoInicial = arquivos.lerTexto(arquivos.juntarCaminhos(base, "visoes/artigos/inicial.lmht"))
+        afirmar.verdadeiro(visaoInicial.inclui("<célula>titulo</célula>"))
+        afirmar.verdadeiro(visaoInicial.inclui("destino=\"/artigos/{{id}}/editar\""))
+
+        var visaoDetalhes = arquivos.lerTexto(arquivos.juntarCaminhos(base, "visoes/artigos/detalhes.lmht"))
+        afirmar.verdadeiro(visaoDetalhes.inclui("{{artigo.titulo}}"))
+
+        arquivos.remover(base)
+    })
+
+    teste("gera rotas para delegua-entidades quando configurado", funcao() {
+        var base = arquivos.juntarCaminhos(arquivos.diretorioAtual(), "testes/tmp-crud-entidades")
+        arquivos.remover(base)
+        arquivos.criarDiretorio(arquivos.juntarCaminhos(base, "modelos"))
+        arquivos.escreverTexto(
+            arquivos.juntarCaminhos(base, "configuracao.delprops"),
+            "liquido.dados.motor = 'delegua-entidades'\n"
+        )
+        arquivos.escreverTexto(
+            arquivos.juntarCaminhos(base, "modelos/artigo.delegua"),
+            "classe Artigo {\n    id: numero\n    titulo: texto\n}\n"
+        )
+
+        var resultado = geradorCrud.gerarCrudDoModelo(base, "artigo")
+        afirmar.igual("", resultado["erro"])
+        var rotaInicial = arquivos.lerTexto(arquivos.juntarCaminhos(base, "rotas/artigos/inicial.delegua"))
+        afirmar.verdadeiro(rotaInicial.inclui("importar { Artigo } de \"../../modelos/artigo.delegua\""))
+        afirmar.verdadeiro(rotaInicial.inclui("contexto.colecao(Artigo)"))
+
+        var rotaId = arquivos.lerTexto(arquivos.juntarCaminhos(base, "rotas/artigos/[id]/inicial.delegua"))
+        afirmar.verdadeiro(rotaId.inclui("importar { Artigo } de \"../../../modelos/artigo.delegua\""))
+        afirmar.verdadeiro(rotaId.inclui("colecao.buscarPorId(requisicao.parametros.id)"))
+
+        arquivos.remover(base)
+    })
+})

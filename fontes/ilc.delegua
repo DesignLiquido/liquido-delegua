@@ -13,6 +13,8 @@
 //                                 Cria um projeto novo (`novo .` usa o diretório atual e
 //                                 mantém os arquivos que já existem).
 //     ajuda                       Lista os comandos (também `--help`).
+//     gerar [modelo]              Gera rotas e visões CRUD a partir de `modelos/<modelo>.delegua`
+//                                 (sem argumento, lista os modelos de `modelos/` para escolha).
 //     gerar rota <caminho> [--metodos get,post]
 //     gerar visao <caminho>       Cria arquivos de rota ou de visão.
 //     banco iniciar               (ainda não suportado em Delégua)
@@ -32,6 +34,7 @@ importar tudo como processo de "processo"
 importar tudo como liquidoPacote de "./liquido.delegua"
 importar tudo como centro de "./configuracao/centro_configuracoes.delegua"
 importar tudo como modelosProjeto de "./ilc/modelos_projeto.delegua"
+importar tudo como geradorCrud de "./ilc/gerador_crud.delegua"
 importar tudo como textos de "./utilidades/texto.delegua"
 
 funcao opcao(nome, padraoOpcao) {
@@ -224,24 +227,71 @@ funcao caminhoEmArquivo(caminho) {
     retorna segmentos.juntar("/")
 }
 
-funcao comandoGerar(tipoGerado, caminho) {
-    se (tipoGerado == nulo ou caminho == nulo) {
-        escreva("Uso: liquido gerar rota <caminho> [--metodos get,post] | liquido gerar visao <caminho>")
-        retorna 1
+funcao selecionarModeloInterativo(opcoes) {
+    escreva("Qual o nome do modelo?")
+    para (var i = 0; i < opcoes.tamanho(); i = i + 1) {
+        escreva("  " + texto(i + 1) + ". " + opcoes[i])
     }
-    var diretorio = diretorioProjeto()
-    var relativo = caminhoEmArquivo(caminho)
-    var carregada = centro.carregar(diretorio)
-    var arquetipo = carregada["configuracao"]["liquido"]["arquetipo"]
-    se (tipoGerado == "rota") {
-        var metodos = []
-        para cada metodo em ("" + opcao("metodos", "get")).dividir(",") {
-            se (metodo.aparar() != "") { metodos.adicionar(metodo.aparar()) }
+    var entrada = leia("Escolha: ")
+    se (entrada == nulo) { retorna "" }
+    var resposta = ("" + entrada).aparar()
+    se (resposta == "") { retorna "" }
+    para (var j = 0; j < opcoes.tamanho(); j = j + 1) {
+        se (resposta == texto(j + 1) ou resposta.minusculo() == opcoes[j].minusculo()) {
+            retorna opcoes[j]
         }
-        se (escreverArquivoProjeto(diretorio, "rotas/" + relativo + ".delegua", modelosProjeto.rotaGerada(metodos, arquetipo))) { retorna 0 }
+    }
+    retorna ""
+}
+
+funcao comandoGerarModelo(diretorio, nomeModelo) {
+    var escolhido = nomeModelo
+    se (escolhido == nulo ou escolhido == "") {
+        var opcoes = geradorCrud.obterTodosModelos(diretorio)
+        se (opcoes.tamanho() == 0) {
+            escreva("Nenhum modelo encontrado em 'modelos/'.")
+            escreva("Crie um arquivo em modelos/<nome>.delegua ou use: liquido gerar rota <caminho> | liquido gerar visao <caminho>")
+            retorna 1
+        }
+        escolhido = selecionarModeloInterativo(opcoes)
+        se (escolhido == "") {
+            escreva("Nenhum modelo selecionado.")
+            retorna 1
+        }
+    }
+    var resultado = geradorCrud.gerarCrudDoModelo(diretorio, escolhido)
+    se (resultado["erro"] != "") {
+        escreva(resultado["erro"])
         retorna 1
     }
-    se (tipoGerado == "visao" ou tipoGerado == "visão") {
+    var rotasCriadas = resultado["rotas"]
+    para (var i = 0; i < rotasCriadas.tamanho(); i = i + 1) {
+        escreva("Rota " + rotasCriadas[i])
+    }
+    var visoesCriadas = resultado["visoes"]
+    para (var j = 0; j < visoesCriadas.tamanho(); j = j + 1) {
+        escreva("Visão " + visoesCriadas[j])
+    }
+    retorna 0
+}
+
+funcao comandoGerar(tipoGerado, caminho) {
+    var diretorio = diretorioProjeto()
+    se (tipoGerado == nulo ou tipoGerado == "") {
+        retorna comandoGerarModelo(diretorio, nulo)
+    }
+    se ((tipoGerado == "rota" ou tipoGerado == "visao" ou tipoGerado == "visão") e caminho != nulo) {
+        var relativo = caminhoEmArquivo(caminho)
+        var carregada = centro.carregar(diretorio)
+        var arquetipo = carregada["configuracao"]["liquido"]["arquetipo"]
+        se (tipoGerado == "rota") {
+            var metodos = []
+            para cada metodo em ("" + opcao("metodos", "get")).dividir(",") {
+                se (metodo.aparar() != "") { metodos.adicionar(metodo.aparar()) }
+            }
+            se (escreverArquivoProjeto(diretorio, "rotas/" + relativo + ".delegua", modelosProjeto.rotaGerada(metodos, arquetipo))) { retorna 0 }
+            retorna 1
+        }
         var nomeArquivo = relativo + ".lmht"
         se (relativo.terminaCom("]")) {
             var partes = relativo.dividir("/")
@@ -250,8 +300,11 @@ funcao comandoGerar(tipoGerado, caminho) {
         se (escreverArquivoProjeto(diretorio, "visoes/" + nomeArquivo, modelosProjeto.visaoGerada(relativo))) { retorna 0 }
         retorna 1
     }
-    escreva("Tipo desconhecido para gerar: " + tipoGerado + ". Use 'rota' ou 'visao'.")
-    retorna 1
+    se (tipoGerado == "rota" ou tipoGerado == "visao" ou tipoGerado == "visão") {
+        escreva("Uso: liquido gerar [modelo] | liquido gerar rota <caminho> [--metodos get,post] | liquido gerar visao <caminho>")
+        retorna 1
+    }
+    retorna comandoGerarModelo(diretorio, tipoGerado)
 }
 
 funcao comandoAjuda() {
@@ -265,6 +318,7 @@ funcao comandoAjuda() {
     escreva("  estilos                     Converte estilos/*.foles para CSS")
     escreva("  novo <nome> [--arquetipo mvc|rest]")
     escreva("                              Cria um projeto (novo . usa o diretório atual)")
+    escreva("  gerar [modelo]              Gera rotas e visões CRUD a partir de modelos/")
     escreva("  gerar rota <caminho> [--metodos get,post]")
     escreva("  gerar visao <caminho>")
     escreva("  ajuda                       Mostra esta mensagem")
