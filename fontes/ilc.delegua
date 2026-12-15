@@ -227,7 +227,58 @@ funcao caminhoEmArquivo(caminho) {
     retorna segmentos.juntar("/")
 }
 
-funcao selecionarModeloInterativo(opcoes) {
+funcao desenharOpcoesModelo(opcoes, indiceAtual, redesenhar) {
+    var esc = "\e"
+    se (redesenhar) {
+        processo.escreverSemQuebra(esc + "[" + texto(opcoes.tamanho()) + "A")
+    }
+    para (var i = 0; i < opcoes.tamanho(); i = i + 1) {
+        se (i == indiceAtual) {
+            processo.escreverSemQuebra("\r" + esc + "[2K" + esc + "[36m❯ " + opcoes[i] + esc + "[0m\n")
+        } senao {
+            processo.escreverSemQuebra("\r" + esc + "[2K  " + opcoes[i] + "\n")
+        }
+    }
+}
+
+funcao selecionarComSetas(opcoes) {
+    var esc = "\e"
+    var indice = 0
+    processo.escreverSemQuebra(esc + "[?25l")
+    processo.escreverSemQuebra(esc + "[36m?\e[0m Qual o nome do modelo? " + esc + "[2m› - Use as setas. Enter para confirmar." + esc + "[0m\n")
+    desenharOpcoesModelo(opcoes, indice, falso)
+    enquanto (verdadeiro) {
+        var tecla = processo.lerTecla()
+        se (tecla == "cima" ou tecla == "k") {
+            indice = indice - 1
+            se (indice < 0) { indice = opcoes.tamanho() - 1 }
+            desenharOpcoesModelo(opcoes, indice, verdadeiro)
+        } senao se (tecla == "baixo" ou tecla == "j") {
+            indice = indice + 1
+            se (indice >= opcoes.tamanho()) { indice = 0 }
+            desenharOpcoesModelo(opcoes, indice, verdadeiro)
+        } senao se (tecla == "enter") {
+            processo.escreverSemQuebra(esc + "[" + texto(opcoes.tamanho() + 1) + "A")
+            processo.escreverSemQuebra("\r" + esc + "[2K" + esc + "[32m✔" + esc + "[0m Qual o nome do modelo? " + esc + "[2m›" + esc + "[0m " + opcoes[indice] + "\n")
+            para (var k = 0; k < opcoes.tamanho(); k = k + 1) {
+                processo.escreverSemQuebra("\r" + esc + "[2K\n")
+            }
+            processo.escreverSemQuebra(esc + "[" + texto(opcoes.tamanho()) + "A" + esc + "[?25h")
+            retorna opcoes[indice]
+        } senao se (tecla == "esc" ou tecla == "ctrl+c" ou tecla == "") {
+            processo.escreverSemQuebra(esc + "[" + texto(opcoes.tamanho() + 1) + "A")
+            processo.escreverSemQuebra("\r" + esc + "[2K" + esc + "[31m✖" + esc + "[0m Qual o nome do modelo? " + esc + "[2m› cancelado" + esc + "[0m\n")
+            para (var m = 0; m < opcoes.tamanho(); m = m + 1) {
+                processo.escreverSemQuebra("\r" + esc + "[2K\n")
+            }
+            processo.escreverSemQuebra(esc + "[" + texto(opcoes.tamanho()) + "A" + esc + "[?25h")
+            retorna ""
+        }
+    }
+    retorna ""
+}
+
+funcao selecionarPorNumero(opcoes) {
     escreva("Qual o nome do modelo?")
     para (var i = 0; i < opcoes.tamanho(); i = i + 1) {
         escreva("  " + texto(i + 1) + ". " + opcoes[i])
@@ -242,6 +293,23 @@ funcao selecionarModeloInterativo(opcoes) {
         }
     }
     retorna ""
+}
+
+funcao selecionarModeloInterativo(opcoes) {
+    var interativo = falso
+    tente {
+        interativo = processo.ehTerminal(0) e processo.ehTerminal(1)
+    } pegue (erro) {
+        interativo = falso
+    }
+    se (interativo) {
+        tente {
+            retorna selecionarComSetas(opcoes)
+        } pegue (erro) {
+            processo.escreverSemQuebra("\e[?25h")
+        }
+    }
+    retorna selecionarPorNumero(opcoes)
 }
 
 funcao comandoGerarModelo(diretorio, nomeModelo) {
